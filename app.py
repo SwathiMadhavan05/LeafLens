@@ -135,6 +135,76 @@ st.markdown(
         0%, 100% { text-shadow: 0 0 0 rgba(213,230,171,0.0); }
         50% { text-shadow: 0 0 18px rgba(213,230,171,0.33); }
     }
+
+    .login-card {
+        background: linear-gradient(145deg, rgba(213,230,171,0.16), rgba(25,58,60,0.35));
+        border: 1px solid rgba(213,230,171,0.35);
+        border-radius: 20px;
+        padding: 1.7rem 1.4rem 1.2rem;
+        backdrop-filter: blur(6px);
+        position: relative;
+        overflow: hidden;
+        animation: riseIn 0.7s ease-out;
+    }
+
+    .login-card::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: -120%;
+        width: 120%;
+        height: 2px;
+        background: linear-gradient(90deg, transparent, rgba(213,230,171,0.95), transparent);
+        animation: loginShimmer 2.7s linear infinite;
+    }
+
+    .login-orb {
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+        filter: blur(1px);
+        animation: loginFloat 6s ease-in-out infinite;
+    }
+
+    .login-orb.one {
+        width: 72px;
+        height: 72px;
+        right: -18px;
+        top: -14px;
+        background: radial-gradient(circle, rgba(213,230,171,0.45) 0%, rgba(213,230,171,0.0) 72%);
+        animation-delay: 0s;
+    }
+
+    .login-orb.two {
+        width: 58px;
+        height: 58px;
+        left: -14px;
+        bottom: -16px;
+        background: radial-gradient(circle, rgba(213,230,171,0.35) 0%, rgba(213,230,171,0.0) 72%);
+        animation-delay: 1.2s;
+    }
+
+    .login-title {
+        font-size: 1.7rem;
+        font-weight: 800;
+        margin-bottom: 0.2rem;
+        animation: pulseGlow 4.4s ease-in-out infinite;
+    }
+
+    .login-sub {
+        font-size: 0.98rem;
+        opacity: 0.92;
+    }
+
+    @keyframes loginFloat {
+        0%, 100% { transform: translateY(0px) scale(1); }
+        50% { transform: translateY(-10px) scale(1.05); }
+    }
+
+    @keyframes loginShimmer {
+        0% { left: -120%; }
+        100% { left: 120%; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -230,11 +300,26 @@ def analyze_leaf(image_rgb: np.ndarray) -> dict:
 
     lesion_mask = (yellow_mask | brown_mask | dark_mask | white_mask) & (~green_mask)
     lesion_u8 = lesion_mask.astype(np.uint8) * 255
-    lesion_u8 = cv2.morphologyEx(lesion_u8, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8), iterations=1)
+    lesion_u8 = cv2.morphologyEx(lesion_u8, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8), iterations=1)
 
+    # Count medium/large lesions.
     num, _, stats, _ = cv2.connectedComponentsWithStats(lesion_u8, connectivity=8)
-    min_spot_area = max(45, int(leaf_area * 0.0035))
-    spot_count = int(np.sum(stats[1:, cv2.CC_STAT_AREA] >= min_spot_area)) if num > 1 else 0
+    min_spot_area = max(20, int(leaf_area * 0.0012))
+    major_spots = int(np.sum(stats[1:, cv2.CC_STAT_AREA] >= min_spot_area)) if num > 1 else 0
+
+    # Count small rust-like micro spots that were previously ignored.
+    micro_mask = ((rust_mask | dark_mask) & (~green_mask)).astype(np.uint8) * 255
+    micro_mask = cv2.morphologyEx(micro_mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8), iterations=1)
+    micro_num, _, micro_stats, _ = cv2.connectedComponentsWithStats(micro_mask, connectivity=8)
+    micro_min_area = max(6, int(leaf_area * 0.00006))
+    micro_max_area = min_spot_area
+    micro_spots = (
+        int(np.sum((micro_stats[1:, cv2.CC_STAT_AREA] >= micro_min_area) & (micro_stats[1:, cv2.CC_STAT_AREA] < micro_max_area)))
+        if micro_num > 1
+        else 0
+    )
+
+    spot_count = major_spots + micro_spots
 
     green_ratio = float(np.count_nonzero(green_mask) / leaf_area)
     lesion_ratio = float(np.count_nonzero(lesion_mask) / leaf_area)
@@ -320,8 +405,35 @@ def analyze_leaf(image_rgb: np.ndarray) -> dict:
 
 if "show_main_app" not in st.session_state:
     st.session_state.show_main_app = False
+if "is_authenticated" not in st.session_state:
+    st.session_state.is_authenticated = False
 
-if not st.session_state.show_main_app:
+LOGIN_USERS = {"farmer01": "leaf123", "agriadmin": "crop456"}
+
+if not st.session_state.is_authenticated:
+    l1, l2, l3 = st.columns([1.15, 1.2, 1.15])
+    with l2:
+        st.markdown(
+            """
+            <div class="login-card">
+                <div class="login-orb one"></div>
+                <div class="login-orb two"></div>
+                <div class="login-title">Welcome Back</div>
+                <p class="login-sub">Enter your username and password to continue.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.markdown("")
+        username = st.selectbox("Username", list(LOGIN_USERS.keys()))
+        password = st.text_input("Password", type="password")
+        if st.button("Login", use_container_width=True, type="primary"):
+            if LOGIN_USERS.get(username) == password:
+                st.session_state.is_authenticated = True
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+elif not st.session_state.show_main_app:
     st.markdown(
         """
         <div class="landing-wrap">
