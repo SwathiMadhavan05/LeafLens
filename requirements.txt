@@ -1,4 +1,4 @@
-opencv-python==4.10.0
+opencv-python==4.10.0.84
 scikit-learn==1.5.1
 scikit-image==0.25.2
 streamlit==1.38.0
